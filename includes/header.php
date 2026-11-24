@@ -1,6 +1,8 @@
 <?php
 $user = current_user();
 $unread = unread_count();
+$appStylesheet = __DIR__ . '/../assets/css/app.css';
+$appStylesheetVersion = is_file($appStylesheet) ? (string)filemtime($appStylesheet) : '1';
 $noticeQuery = db()->prepare('SELECT id,title,message,type,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 5');
 $noticeQuery->execute([$user['id']]);
 $headerNotices = $noticeQuery->fetchAll();
@@ -14,7 +16,7 @@ $headerNotices = $noticeQuery->fetchAll();
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="assets/css/app.css" rel="stylesheet">
+  <link href="assets/css/app.css?v=<?= e($appStylesheetVersion) ?>" rel="stylesheet">
 </head>
 <body class="app-shell">
 <?php require __DIR__ . '/sidebar.php'; ?>
