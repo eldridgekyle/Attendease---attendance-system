@@ -1,146 +1,120 @@
 # AttendEase
 
-AttendEase is a PHP 8 and MySQL attendance workspace for administrators, instructors, and students. It includes role-scoped dashboards, student and class management, attendance reports, notifications, and instructor-started RFC 6238 TOTP attendance sessions.
+AttendEase is an existing PHP and MySQL attendance application for Students, Instructors, and Administrators. It provides role-scoped dashboards, academic setup, attendance reports, notifications, account settings, and instructor-started RFC 6238 TOTP attendance sessions.
 
 ## Requirements
 
-- PHP 8.0 or later with PDO MySQL, OpenSSL, and sessions enabled
-- MySQL 8+ or MariaDB 10.4+
+- PHP 8.1 or later with PDO MySQL, OpenSSL, Fileinfo, and sessions enabled
+- MySQL 8 or MariaDB 10.4 or later
 - HTTPS for production
 
 ## Configuration
 
-Keep database credentials and the application encryption key in environment variables. Do not commit local environment files or secrets.
+The application reads environment variables; it does not load `.env` files itself. Copy `.env.example` to a private file, edit it, and source it in the shell that starts PHP:
 
 ```sh
-export ATTENDEASE_DB_HOST=127.0.0.1
-export ATTENDEASE_DB_NAME=attendease_db
-export ATTENDEASE_DB_USER=attendease_app
-export ATTENDEASE_DB_PASS='your-database-password'
-export ATTENDEASE_APP_KEY="$(openssl rand -base64 32)"
-export ATTENDEASE_TIMEZONE='Asia/Manila'
-export ATTENDEASE_BASE_URL='https://attendance.example.edu'
-export ATTENDEASE_MAIL_FROM='noreply@example.edu'
-# Optional: require student sign-ups to use this exact domain.
-export ATTENDEASE_EMAIL_DOMAIN='example.edu'
+cp .env.example .env
+# Edit .env and replace every replace-* value with a private value.
+set -a
+. ./.env
+set +a
 ```
 
-For a local MySQL socket connection, set `ATTENDEASE_DB_SOCKET` to the socket path instead of using `ATTENDEASE_DB_HOST`.
+Generate `ATTENDEASE_APP_KEY` once with `openssl rand -hex 32`. Keep it stable and out of the repository. It encrypts active TOTP session secrets. Changing it ends the ability to display or verify codes for sessions already in progress; it does not affect user accounts or attendance records.
 
-Keep `ATTENDEASE_APP_KEY` stable. It encrypts active TOTP session secrets in MySQL. Rotating it ends the ability to display or verify codes for sessions already in progress; it does not affect user accounts or attendance records.
+For a local MySQL socket connection, set `ATTENDEASE_DB_SOCKET` and omit `ATTENDEASE_DB_HOST`. `ATTENDEASE_TIMEZONE` must be a PHP timezone identifier. Set `ATTENDEASE_BASE_URL` to the canonical application URL. In production, password-reset links require an HTTPS base URL.
 
-## Database setup
+Password reset mail uses authenticated SMTP. Configure `ATTENDEASE_SMTP_HOST`, `ATTENDEASE_SMTP_PORT`, `ATTENDEASE_SMTP_ENCRYPTION` (`tls` for STARTTLS or `ssl` for implicit TLS), `ATTENDEASE_SMTP_USERNAME`, `ATTENDEASE_SMTP_PASSWORD`, and `ATTENDEASE_MAIL_FROM`. Keep the SMTP password in the web server environment, never in Git. Without these settings, AttendEase shows a development-mode setup message and does not pretend to send mail. `ATTENDEASE_EMAIL_DOMAIN` is optional; set it to restrict public Student registration to one email domain.
 
-For a new development database, import the safe, repeatable setup file:
+## Fresh database setup
+
+`schema.sql` creates the `attendease_db` database and all current tables without adding sample users, classes, or attendance. Import it with a database administrator account, then configure a restricted application account with access to `attendease_db`.
 
 ```sh
-mysql -u "$ATTENDEASE_DB_USER" -p < schema.sql
+mariadb -u root -p < schema.sql
 ```
 
-The development seed accounts all use the password `password`; change their passwords before deployment. These are ordinary accounts that still require their email and password at sign-in. Fresh schemas seed accounts, classes, and enrollments but no fabricated attendance or notification history.
-
-| Role | Email |
-| --- | --- |
-| Administrator | `admin@attendease.test` |
-| Instructor | `daniel.reyes@attendease.test` |
-| Instructor | `sofia.lim@attendease.test` |
-| Student | `alyssa.cruz@attendease.test` |
-
-For an existing AttendEase database, take and verify a database backup, then run both incremental migrations from the repository root:
+Provision the first Administrator from the repository root after loading the database and application environment:
 
 ```sh
-mysql -u "$ATTENDEASE_DB_USER" -p "$ATTENDEASE_DB_NAME" < migrations/001_totp_attendance.sql
-mysql -u "$ATTENDEASE_DB_USER" -p "$ATTENDEASE_DB_NAME" < migrations/002_workflows.sql
+php bin/provision_admin.php --name="Campus Administrator" --email=admin@example.edu
 ```
 
-Both migrations are tracked in `schema_migrations` and can be run again safely. They retain users, classes, enrollments, notifications, and attendance rows. They add per-session TOTP data, session finalization, instructor details, reset tokens, correction audit records, and rate-limit tables; repair the malformed hash used by the original development seed accounts; replace the old student/class/day attendance uniqueness key with a student/session key; label old face-verified rows as `Legacy`; and close old PIN/QR sessions. Old attendance rows remain attached to their students and classes with `session_id` set to `NULL`. Legacy biometric and PIN/QR columns are left untouched so the migration does not discard existing data; application code does not read or expose those fields. Remove them only after a verified backup if physical deletion is required.
+The CLI command generates and prints a random one-time initial password. Store it securely, sign in, and change it in **Profile & security**. The command is available only from the CLI and refuses to create an Administrator if an active Administrator already exists. Public registration creates Student accounts only. An Administrator creates Instructor accounts from **Students & classes**.
 
-Do not import `schema.sql` over a populated production database. Use the migration for an existing installation.
+## Existing database migration
+
+Back up and verify the backup before changing a populated database. Do not import `schema.sql` into an existing installation. From the repository root, apply all incremental migrations in order:
+
+```sh
+mariadb -u "$ATTENDEASE_DB_USER" -p "$ATTENDEASE_DB_NAME" < migrations/001_totp_attendance.sql
+mariadb -u "$ATTENDEASE_DB_USER" -p "$ATTENDEASE_DB_NAME" < migrations/002_workflows.sql
+mariadb -u "$ATTENDEASE_DB_USER" -p "$ATTENDEASE_DB_NAME" < migrations/003_subject_catalog.sql
+```
+
+The migrations are tracked in `schema_migrations` and retain users, student profiles, classes, enrollments, attendance rows, and notifications. They add TOTP session data, server-side finalization, Instructor profiles, reset tokens, audit records, rate-limit tables, and a subject catalog. Existing class records are linked to subjects using their current class codes. Historical face/PIN/QR columns are retained without application access so migrations do not erase old data; old face-verified attendance rows are labeled `Legacy`. Existing attendance rows remain attached to their students and classes with `session_id` unset. Do not remove legacy columns until after a verified backup and a separate approved data-retirement step.
 
 ## Run locally
 
-From the project directory, start the PHP development server after exporting the database and application settings above:
+From the project root, load the environment and start the PHP server with the repository root as its document root:
 
 ```sh
-php -S 127.0.0.1:8000
+php -S 127.0.0.1:8000 -t .
 ```
 
-Open `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:8000/`. The root is the correct document root; PHP routes such as `index.php`, `dashboard.php`, and `attendance_logs.php` live there.
 
 ### XAMPP on Windows
 
 1. Put the project in `C:\xampp\htdocs\AttendEase` and start MySQL from the XAMPP Control Panel.
-2. In phpMyAdmin, create the database named in `ATTENDEASE_DB_NAME` (for example, `attendease_db`) and import `schema.sql`. For an existing database, take a backup and apply both migrations in order instead of importing the fresh schema.
-3. Configure `ATTENDEASE_DB_HOST`, `ATTENDEASE_DB_NAME`, `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, `ATTENDEASE_APP_KEY`, and `ATTENDEASE_TIMEZONE` with Apache `SetEnv` directives in a local Apache configuration file that Apache loads. Use a dedicated MySQL account for AttendEase. Do not put credentials or the app key under `htdocs` or commit them. Generate the key once with `C:\xampp\php\php.exe -r "echo bin2hex(random_bytes(32)), PHP_EOL;"` and keep it stable.
-4. Restart Apache. Open `http://localhost/AttendEase/` and sign in using a development account listed above. Change the seeded passwords before using the system beyond local testing.
-5. For unattended 15-minute session expiry, add a Windows Task Scheduler task that runs `C:\xampp\php\php.exe` every minute with argument `C:\xampp\htdocs\AttendEase\expire_attendance_sessions.php`. Give that task the same database and app-key environment settings as Apache.
+2. Import `schema.sql` using phpMyAdmin or the MySQL administrator account. For a populated database, take a backup and apply the three migrations instead.
+3. Set the database, application key, timezone, base URL, and SMTP variables in an Apache configuration file outside the public project directory using `SetEnv`. Configure a dedicated MySQL account. Generate the key once with `C:\xampp\php\php.exe -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`; keep it stable.
+4. Restart Apache, provision an Administrator using `C:\xampp\php\php.exe C:\xampp\htdocs\AttendEase\bin\provision_admin.php --name="Campus Administrator" --email=admin@example.edu`, then open `http://localhost/AttendEase/` and sign in with the generated one-time password.
+5. For unattended session expiry, add a Windows Task Scheduler task to run `C:\xampp\php\php.exe` every minute with argument `C:\xampp\htdocs\AttendEase\expire_attendance_sessions.php`. Give it the same database and application-key environment as Apache.
 
-## Checks
+### Termux on Android
 
-Run the RFC 6238 test vectors and the database workflow checks on a development database:
+Termux can run AttendEase when PHP is installed with PDO MySQL and MariaDB is available. Install the packages with `pkg install php mariadb openssl`. On a first-time database installation only, initialize MariaDB if `$PREFIX/var/lib/mysql` has not already been initialized, then start `mariadbd-safe --datadir="$PREFIX/var/lib/mysql"`. Do not initialize or replace an existing MariaDB data directory. Import the schema with `mariadb -u root -p < schema.sql`, configure a restricted database user and environment variables, then from the project root run `php -S 127.0.0.1:8000 -t .`. Open `http://127.0.0.1:8000/` on the device. Keep the PHP server on loopback for local use; use HTTPS and a properly configured web server before exposing it to other devices.
 
-```sh
-php tests/totp_vectors.php
-php tests/database_workflows.php
-```
+## Attendance session expiration
 
-The database workflow check uses a transaction and rolls back its temporary accounts, enrollments, sessions, and attendance rows.
+Instructors select an assigned class and click **Start Attendance**. The server creates a unique 20-byte secret for the session, encrypts it using `ATTENDEASE_APP_KEY`, and displays a six-digit RFC 6238 TOTP code. The code changes every 30 seconds. A session expires after 15 minutes and can be ended manually. Only one active TOTP session per class is allowed at a time.
 
-The database workflow check requires an existing development database with migrations applied. It needs `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, and a running MySQL service.
+Students see active sessions only for classes in which they are enrolled. A valid current code can be used by every eligible student in its time step. The database enforces one attendance row per student and session. Invalid attempts are rate limited. Ended and expired sessions reject check-ins. Closing a session records enrolled students without an attendance row as `Absent`, preserving existing `Present`, `Late`, or other records. Session finalization is idempotent.
 
-## TOTP attendance
-
-An instructor chooses an assigned class and clicks **Start Attendance**. AttendEase creates a random session secret, encrypts it with `ATTENDEASE_APP_KEY`, displays its six-digit RFC 6238 code, and refreshes the displayed code every 30 seconds. Sessions expire after 15 minutes and instructors can end them manually. A second start request for the same class returns its existing active session instead of creating a duplicate.
-
-Students sign in, choose an enrolled class, enter the displayed current code, and submit it. The server verifies the current 30-second TOTP step. A code remains valid for every eligible student during its current interval, while a student can create only one attendance row per session. Invalid submissions are rate limited. Ended or expired sessions reject check-ins server-side. Session closure records each still-enrolled student without a row as `Absent` with `System` verification, while preserving existing attendance. Repeated finalization is safe.
-
-Configure a scheduler so absences are recorded at expiry even when nobody has the site open. Authenticated requests also finalize due sessions as a backup.
-
-Linux cron example (once per minute):
+A scheduled task is required to finalize sessions at expiry when there is no web traffic. Authenticated requests also finalize due sessions as a backup. Linux cron example, once per minute:
 
 ```cron
 * * * * * /usr/bin/php /path/to/AttendEase/expire_attendance_sessions.php
 ```
 
-For XAMPP on Windows, create a Task Scheduler task that runs every minute with `C:\xampp\php\php.exe` and argument `C:\xampp\htdocs\AttendEase\expire_attendance_sessions.php`. Give the task the same database and application environment values used by Apache.
+The expiry worker is CLI-only. Use the same database, timezone, and application key environment as the web process.
 
-## Password recovery and instructor accounts
+## Password recovery and account management
 
-Set `ATTENDEASE_BASE_URL` to the canonical site URL and configure PHP `mail()` through the host or XAMPP SMTP settings. Reset links are random, single-use, stored as SHA-256 hashes, expire after one hour, and are rate limited. Responses do not reveal whether an email is registered. Without mail delivery configured, the request remains generic and the PHP error log records the missing setup.
+Reset requests use generic responses regardless of whether an account exists. Tokens are generated from cryptographically secure random bytes, stored as SHA-256 hashes, expire after one hour, are single-use, and are rate limited. Configure the canonical base URL and authenticated SMTP environment variables above to deliver reset messages. Email delivery cannot be considered verified until a real configured test inbox receives and uses a link.
 
-Student registration is public; administrator accounts cannot be registered publicly. Administrators create instructor accounts from **Students & classes** and can activate or deactivate them. Set `ATTENDEASE_EMAIL_DOMAIN` to enforce one student email domain; leave it unset if multiple domains are used.
+Administrators can create, update, activate, and deactivate Instructor accounts; manage subjects and classes; assign students to classes; review records; and make audited attendance corrections with reasons. Instructors can manage rosters for their assigned classes. Student registration never presents or accepts a privileged role choice.
 
-Profile photos accept JPEG, PNG, or WebP files up to 3 MB. Uploads use generated filenames under `uploads/avatars`; the uploaded filename is never used.
+Profile pictures accept JPEG, PNG, and WebP up to 3 MB. They use generated filenames, are stored under `uploads/avatars`, and remain supported independently of attendance verification.
 
-No face recognition, camera scanning, external authenticator, QR code, or PIN flow is used.
+No biometric attendance, camera scanning, face profile, external authenticator, QR check-in, or static PIN flow is active in the application.
+
+## Checks
+
+```sh
+php tests/totp_vectors.php
+php tests/legacy_feature_removal.php
+php tests/database_workflows.php
+```
+
+The database workflow test uses temporary records in a transaction and rolls them back. It requires the current schema, `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, a running MySQL or MariaDB service, and `ATTENDEASE_APP_KEY`.
 
 ## Security notes
 
 - Passwords use PHP `password_hash()` and `password_verify()`.
-- Sessions use strict mode, HTTP-only cookies, SameSite Lax, session ID rotation, database-backed account status, and CSRF protection on state-changing forms.
-- Sign-in and attendance code attempts are rate limited.
-- Instructors can manage only their assigned classes and student rosters. Students can view their own attendance and check in only to enrolled classes.
-- Student deactivation retains the account row, enrollment history, and attendance history. Class edits preserve the class ID and its attendance history.
-- Configure a non-root MySQL account, use HTTPS, and rotate the seeded development passwords before deployment.
-
-## Project map
-
-| File | Purpose |
-| --- | --- |
-| `schema.sql` | Safe fresh-development schema with starter accounts, classes, and enrollments |
-| `migrations/001_totp_attendance.sql` | Incremental migration for existing AttendEase databases |
-| `migrations/002_workflows.sql` | Session finalization, correction audit, and password reset tables |
-| `db.php` | PDO connection using environment configuration |
-| `functions.php` | Session and role checks, CSRF, password/session helpers, and RFC 6238 functions |
-| `index.php` | Password sign-in and student registration |
-| `dashboard.php` | Role-scoped statistics, schedules, charts, and recent activity |
-| `attendance_logs.php` | Attendance filters, CSV exports, corrections, and TOTP session controls |
-| `attendance_session.php` / `checkin.php` | Server-side session lifecycle, code display, and student verification |
-| `expire_attendance_sessions.php` | Scheduled CLI worker for unattended session expiry |
-| `password_reset.php` | Rate-limited, single-use password recovery |
-| `students_manage.php` | Student accounts, enrollments, class management, and instructor assignments |
-| `profile.php` | Account profile, password update, courses, and attendance summary |
-| `notifications.php` | Notification read, unread, filter, and delete actions |
-| `assets/css/app.css` | Shared AttendEase visual styles and responsive layouts |
-
-Bootstrap, Bootstrap Icons, and Chart.js load from public CDNs.
+- Sessions use strict mode, HTTP-only cookies, SameSite Lax, session ID rotation, active-account checks, and CSRF protection on state-changing forms.
+- Login and attendance-code attempts are rate limited.
+- Instructors can access only assigned classes and their rosters. Students can view their own records and check in only to enrolled classes.
+- Uploaded filenames are generated by the application and image MIME types are verified server-side.
+- Use a non-root database account, stable secrets, HTTPS, and a protected SMTP credential in production.

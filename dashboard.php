@@ -12,7 +12,7 @@ if ($role === 'admin') {
       (SELECT COUNT(*) FROM users WHERE role='teacher' AND is_active=1) AS instructors,
       (SELECT COUNT(*) FROM classes) AS classes,
       (SELECT COUNT(*) FROM attendance_sessions) AS sessions,
-      (SELECT COUNT(*) FROM users WHERE role='teacher' AND is_active=0) AS pending_instructors")->fetch();
+      (SELECT COUNT(*) FROM users WHERE role='teacher' AND is_active=0) AS inactive_instructors")->fetch();
 }
 $scopeJoin = '';
 $scopeWhere = '';
@@ -48,7 +48,7 @@ $yesterday->execute($scopeParams);
 $previousCounts = ['Present'=>0,'Late'=>0,'Absent'=>0,'Excused'=>0];
 foreach($yesterday->fetchAll() as $row){$previousCounts[$row['status']]=(int)$row['total'];}
 $percentageChange = static function (int $current, int $previous): string {
-    if ($previous === 0) { return $current > 0 ? '+100%' : '0%'; }
+    if ($previous === 0) { return $current > 0 ? 'New' : '0%'; }
     $change = (int)round((($current - $previous) / $previous) * 100);
     return ($change > 0 ? '+' : '') . $change . '%';
 };
@@ -81,19 +81,19 @@ for ($i = 6; $i >= 0; $i--) {
     $chartAbsent[] = (int)($trendMap[$date]['absent'] ?? 0);
 }
 
-$recentSql = "SELECT a.id,a.attendance_date,a.time_in,a.time_out,a.status,a.verification_method,s.student_number,s.program_year,u.full_name,c.class_code,c.subject_name FROM attendance_logs a JOIN students s ON s.id=a.student_id JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=a.class_id $scopeJoin WHERE 1=1 $scopeWhere ORDER BY a.attendance_date DESC,a.time_in DESC,a.id DESC LIMIT 8";
+$recentSql = "SELECT a.id,a.attendance_date,a.time_in,a.time_out,a.status,a.verification_method,s.student_number,s.program_year,u.full_name,c.class_code,c.subject_name,su.subject_code FROM attendance_logs a JOIN students s ON s.id=a.student_id JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=a.class_id JOIN subjects su ON su.id=c.subject_id $scopeJoin WHERE 1=1 $scopeWhere ORDER BY a.attendance_date DESC,a.time_in DESC,a.id DESC LIMIT 8";
 $recent = $pdo->prepare($recentSql);
 $recent->execute($scopeParams);
 $recentRows = $recent->fetchAll();
 
 if ($role === 'student') {
-    $classQuery = $pdo->prepare('SELECT c.*,u.full_name AS teacher_name FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN users u ON u.id=c.teacher_id WHERE e.student_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
+    $classQuery = $pdo->prepare('SELECT c.*,su.subject_code,u.full_name AS teacher_name FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN subjects su ON su.id=c.subject_id JOIN users u ON u.id=c.teacher_id WHERE e.student_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
     $classQuery->execute([$student['id'] ?? 0]);
 } elseif ($role === 'teacher') {
-    $classQuery = $pdo->prepare('SELECT c.*,u.full_name AS teacher_name FROM classes c JOIN users u ON u.id=c.teacher_id WHERE c.teacher_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
+    $classQuery = $pdo->prepare('SELECT c.*,su.subject_code,u.full_name AS teacher_name FROM classes c JOIN subjects su ON su.id=c.subject_id JOIN users u ON u.id=c.teacher_id WHERE c.teacher_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
     $classQuery->execute([$user['id']]);
 } else {
-    $classQuery = $pdo->query('SELECT c.*,u.full_name AS teacher_name FROM classes c JOIN users u ON u.id=c.teacher_id ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
+    $classQuery = $pdo->query('SELECT c.*,su.subject_code,u.full_name AS teacher_name FROM classes c JOIN subjects su ON su.id=c.subject_id JOIN users u ON u.id=c.teacher_id ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
 }
 $classes = $classQuery->fetchAll();
 $schedule = array_fill_keys(['Monday','Tuesday','Wednesday','Thursday','Friday'], []);
@@ -101,7 +101,7 @@ foreach ($classes as $class) {
     $schedule[$class['schedule_day']][] = $class;
 }
 
-$feedSql = "SELECT a.status,a.time_in,a.attendance_date,u.full_name,s.student_number,c.class_code FROM attendance_logs a JOIN students s ON s.id=a.student_id JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=a.class_id $scopeJoin WHERE 1=1 $scopeWhere ORDER BY a.attendance_date DESC,a.time_in DESC,a.id DESC LIMIT 4";
+$feedSql = "SELECT a.status,a.time_in,a.attendance_date,u.full_name,s.student_number,c.class_code,c.subject_name,su.subject_code FROM attendance_logs a JOIN students s ON s.id=a.student_id JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=a.class_id JOIN subjects su ON su.id=c.subject_id $scopeJoin WHERE 1=1 $scopeWhere ORDER BY a.attendance_date DESC,a.time_in DESC,a.id DESC LIMIT 4";
 $feed = $pdo->prepare($feedSql);
 $feed->execute($scopeParams);
 $feedRows = $feed->fetchAll();
@@ -116,6 +116,12 @@ if ($role === 'teacher') {
     $activeSessionQuery = $pdo->query($activeSessionSql);
 }
 $activeSessions = (int)$activeSessionQuery->fetchColumn();
+$activeStudentSessions = [];
+if ($role === 'student' && $student) {
+    $activeStudentQuery = $pdo->prepare("SELECT c.id AS class_id,c.class_code,c.subject_name,su.subject_code,teacher.full_name AS instructor_name,a.expires_at,TIMESTAMPDIFF(SECOND,NOW(),a.expires_at) AS seconds_left FROM enrollments e JOIN attendance_sessions a ON a.class_id=e.class_id JOIN classes c ON c.id=a.class_id JOIN subjects su ON su.id=c.subject_id JOIN users teacher ON teacher.id=c.teacher_id WHERE e.student_id=? AND a.secret_ciphertext IS NOT NULL AND a.ended_at IS NULL AND a.expires_at>NOW() ORDER BY a.expires_at,c.class_code");
+    $activeStudentQuery->execute([$student['id']]);
+    $activeStudentSessions = $activeStudentQuery->fetchAll();
+}
 $title = $role === 'student' ? 'Your attendance' : ($role === 'teacher' ? 'Class overview' : 'Campus overview');
 page_start('Overview', 'dashboard.php');
 ?>
@@ -126,21 +132,22 @@ page_start('Overview', 'dashboard.php');
   <div class="col-6 col-xl-3"><article class="stat-card"><div class="stat-top"><span><?= e($label) ?></span><span class="stat-icon icon-<?= e($tone) ?>"><i class="bi <?= e($icon) ?>"></i></span></div><div class="stat-value"><?= number_format($value) ?></div><div class="stat-foot"><span class="stat-<?= e($tone) ?>"><i class="bi bi-graph-up-arrow"></i> <?= e($trendValue) ?></span> <?= e($note) ?></div><div class="stat-accent accent-<?= e($tone) ?>"></div></article></div>
 <?php endforeach; ?>
 </div>
-<?php if ($role === 'admin'): ?><div class="row g-3 mb-3 admin-overview-row"><?php foreach ([['Instructors',$adminOverview['instructors'],'bi-person-badge','blue'],['Classes',$adminOverview['classes'],'bi-journal-bookmark','green'],['Attendance sessions',$adminOverview['sessions'],'bi-clock-history','amber'],['Pending approvals',$adminOverview['pending_instructors'],'bi-person-check','red']] as [$adminLabel,$adminValue,$adminIcon,$adminTone]): ?><div class="col-6 col-xl-3"><article class="stat-card"><div class="stat-top"><span><?= e($adminLabel) ?></span><span class="stat-icon icon-<?= e($adminTone) ?>"><i class="bi <?= e($adminIcon) ?>"></i></span></div><div class="stat-value"><?= number_format((int)$adminValue) ?></div><div class="stat-foot">Current database total</div></article></div><?php endforeach; ?></div><?php endif; ?>
+<?php if ($role === 'admin'): ?><div class="row g-3 mb-3 admin-overview-row"><?php foreach ([['Instructors',$adminOverview['instructors'],'bi-person-badge','blue'],['Classes',$adminOverview['classes'],'bi-journal-bookmark','green'],['Attendance sessions',$adminOverview['sessions'],'bi-clock-history','amber'],['Inactive instructors',$adminOverview['inactive_instructors'],'bi-person-x','red']] as [$adminLabel,$adminValue,$adminIcon,$adminTone]): ?><div class="col-6 col-xl-3"><article class="stat-card"><div class="stat-top"><span><?= e($adminLabel) ?></span><span class="stat-icon icon-<?= e($adminTone) ?>"><i class="bi <?= e($adminIcon) ?>"></i></span></div><div class="stat-value"><?= number_format((int)$adminValue) ?></div><div class="stat-foot">Current database total</div></article></div><?php endforeach; ?></div><?php endif; ?>
 <div class="row g-3 dashboard-mid">
   <div class="col-12 col-xl-8">
     <section class="content-card mb-3"><div class="card-heading"><div><h2>Attendance analytics</h2><p>Daily attendance trends for the last 7 days</p></div><div class="attendance-meta"><span><i class="bi bi-circle-fill text-success me-1"></i>Present</span><span><i class="bi bi-circle-fill text-warning me-1"></i>Late</span><span><i class="bi bi-circle-fill text-danger me-1"></i>Absent</span></div></div><div class="chart-wrap"><canvas id="attendanceChart" aria-label="Attendance trend chart"></canvas></div></section>
-    <section class="content-card schedule-card"><div class="card-heading"><div><h2>Class schedule</h2><p>Monday to Friday timetable</p></div><span class="record-chip"><i class="bi bi-calendar-week me-1"></i><?= count($classes) ?> classes</span></div><div class="class-grid px-3 pb-2">
-      <?php foreach ($schedule as $day => $items): ?><div class="day-column"><h3><?= e($day) ?></h3><?php if (!$items): ?><div class="helper-copy">No classes scheduled</div><?php else: foreach ($items as $class): ?><div class="class-item"><strong><?= e($class['class_code']) ?> · <?= e($class['subject_name']) ?></strong><span><i class="bi bi-clock me-1"></i><?= e(date('g:i A',strtotime($class['start_time']))) ?>–<?= e(date('g:i A',strtotime($class['end_time']))) ?></span><span><i class="bi bi-geo-alt me-1"></i><?= e($class['room']) ?></span></div><?php endforeach; endif; ?></div><?php endforeach; ?>
-    </div></section>
+    <section class="content-card schedule-card"><div class="card-heading"><div><h2>Class schedule</h2><p>Monday to Friday timetable</p></div><span class="record-chip"><i class="bi bi-calendar-week me-1"></i><?= count($classes) ?> classes</span></div><?php if ($role === 'student' && !$classes): ?><p class="empty-state px-3 pb-3 mb-0">No subjects have been assigned to your account yet. Contact your administrator or instructor.</p><?php else: ?><div class="class-grid px-3 pb-2">
+      <?php foreach ($schedule as $day => $items): ?><div class="day-column"><h3><?= e($day) ?></h3><?php if (!$items): ?><div class="helper-copy">No classes scheduled</div><?php else: foreach ($items as $class): ?><div class="class-item"><strong><?= e($class['subject_code']) ?> · <?= e($class['subject_name']) ?></strong><span><?= e($class['class_code']) ?></span><span><i class="bi bi-clock me-1"></i><?= e(date('g:i A',strtotime($class['start_time']))) ?>–<?= e(date('g:i A',strtotime($class['end_time']))) ?></span><span><i class="bi bi-geo-alt me-1"></i><?= e($class['room']) ?></span><?php if ($role === 'student'): ?><span><i class="bi bi-person me-1"></i><?= e($class['teacher_name']) ?></span><?php endif; ?></div><?php endforeach; endif; ?></div><?php endforeach; ?>
+    </div><?php endif; ?></section>
   </div>
   <div class="col-12 col-xl-4">
     <section class="content-card mb-3"><div class="card-heading"><div><h2><?= $role === 'student' ? 'Recent check-ins' : 'Live attendance feed' ?></h2><p>Latest class activity</p></div><span class="live-indicator"><i></i> Active</span></div><div class="px-3 pb-2">
-      <?php if (!$feedRows): ?><p class="empty-state mb-0">Attendance check-ins will appear here.</p><?php else: foreach ($feedRows as $item): ?><div class="scan-feed"><span class="avatar"><?= e(initials($item['full_name'])) ?></span><span class="scan-feed-copy"><strong><?= e($item['full_name']) ?></strong><small><?= e($item['class_code']) ?> · <?= e($item['student_number']) ?></small></span><span class="text-end"><?= status_badge($item['status']) ?><small class="d-block helper-copy mt-1"><?= $item['time_in'] ? e(date('g:i A',strtotime($item['time_in']))) : e(date('M j',strtotime($item['attendance_date']))) ?></small></span></div><?php endforeach; endif; ?>
+      <?php if (!$feedRows): ?><p class="empty-state mb-0">Attendance check-ins will appear here.</p><?php else: foreach ($feedRows as $item): ?><div class="scan-feed"><span class="avatar"><?= e(initials($item['full_name'])) ?></span><span class="scan-feed-copy"><strong><?= e($item['full_name']) ?></strong><small><?= e($item['subject_code'].' · '.$item['class_code']) ?> · <?= e($item['student_number']) ?></small></span><span class="text-end"><?= status_badge($item['status']) ?><small class="d-block helper-copy mt-1"><?= $item['time_in'] ? e(date('g:i A',strtotime($item['time_in']))) : e(date('M j',strtotime($item['attendance_date']))) ?></small></span></div><?php endforeach; endif; ?>
       <?php if ($role !== 'student'): ?><a class="quick-action" href="attendance_logs.php"><i class="bi bi-play-circle"></i> Start an attendance session</a><?php endif; ?>
       <a class="quick-action" href="attendance_logs.php"><i class="bi bi-file-earmark-bar-graph"></i> <?= $role === 'student' ? 'Check in or review records' : 'Open attendance reports' ?></a>
     </div></section>
-    <section class="content-card"><div class="card-heading"><div><h2>Attendance sessions</h2><p>Current classroom activity</p></div><span class="stat-icon icon-blue"><i class="bi bi-clock-history"></i></span></div><div class="px-3 pb-3"><div class="d-flex justify-content-between align-items-center py-2 border-bottom"><span class="helper-copy">Active now</span><strong><?= number_format($activeSessions) ?></strong></div><?php if ($role === 'student'): ?><a href="attendance_logs.php" class="quick-action"><i class="bi bi-keyboard"></i> Enter your class code</a><?php else: ?><a href="attendance_logs.php" class="quick-action"><i class="bi bi-play-circle"></i> Manage class sessions</a><?php endif; ?></div></section>
+    <?php if ($role === 'student'): ?><section class="content-card"><div class="card-heading"><div><h2>Active attendance sessions</h2><p>Sessions for your enrolled classes</p></div><span class="stat-icon icon-blue"><i class="bi bi-clock-history"></i></span></div><div class="px-3 pb-3"><?php if (!$activeStudentSessions): ?><p class="empty-state mb-0">There is currently no active attendance session.</p><?php else: foreach ($activeStudentSessions as $session): ?><article class="class-item"><strong><?= e($session['subject_code'].' · '.$session['subject_name']) ?></strong><span><?= e($session['class_code'].' · '.$session['instructor_name']) ?></span><span><?= status_badge('Active') ?> · <?= max(1,(int)ceil((int)$session['seconds_left']/60)) ?> min remaining</span><a class="quick-action" href="attendance_logs.php?class_id=<?= (int)$session['class_id'] ?>#attendanceCode"><i class="bi bi-keyboard"></i> Check in</a></article><?php endforeach; endif; ?></div></section>
+    <?php else: ?><section class="content-card"><div class="card-heading"><div><h2>Attendance sessions</h2><p>Current classroom activity</p></div><span class="stat-icon icon-blue"><i class="bi bi-clock-history"></i></span></div><div class="px-3 pb-3"><div class="d-flex justify-content-between align-items-center py-2 border-bottom"><span class="helper-copy">Active now</span><strong><?= number_format($activeSessions) ?></strong></div><a href="attendance_logs.php" class="quick-action"><i class="bi bi-play-circle"></i> Manage class sessions</a></div></section><?php endif; ?>
   </div>
 </div>
 <section class="content-card activity-card"><div class="card-heading"><div><h2>Recent attendance records</h2><p>The latest student attendance records</p></div><a class="subtle-link" href="attendance_logs.php">View all activity <i class="bi bi-arrow-right"></i></a></div><div class="table-responsive"><table class="table activity-table"><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>SUBJECT</th><th>DATE</th><th>TIME IN</th><th>METHOD</th><th>STATUS</th></tr></thead><tbody>

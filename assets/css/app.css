@@ -1127,61 +1127,7 @@ button,input,select {
   color:#a8c3ff;
   border-radius:8px
 }
-.login-illustration {
-  height:125px;
-  margin-top:20px;
-  position:relative;
-  display:flex;
-  justify-content:flex-end;
-  align-items:center;
-  padding-right:35px
-}
-.orbit {
-  position:absolute;
-  border:1px solid #ffffff0b;
-  border-radius:50%;
-  width:240px;
-  height:110px;
-  transform:rotate(-19deg);
-  right:12px
-}
-.illustration-card {
-  position:relative;
-  width:174px;
-  border:1px solid #ffffff24;
-  background:linear-gradient(145deg,#ffffff1c,#ffffff0c);
-  border-radius:13px;
-  box-shadow:0 20px 50px #091b35aa;
-  padding:12px;
-  text-align:center;
-  transform:rotate(3deg)
-}
-.illus-check {
-  width:34px;
-  height:34px;
-  border-radius:50%;
-  background:#26b887;
-  color:#fff;
-  font-size:17px;
-  display:grid;
-  place-items:center;
-  margin:5px auto
-}
-.illus-caption {
-  font-size:9px;
-  color:#c8d5e7
-}
-.illus-time {
-  font-family:'Plus Jakarta Sans';
-  font-size:17px;
-  font-weight:700;
-  color:#fff;
-  margin-top:3px
-}
-.illus-time small {
-  font:500 8px 'DM Sans';
-  color:#a8bad2
-}
+
 .login-panel-footer {
   display:flex;
   justify-content:space-between;

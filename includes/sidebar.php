@@ -1,6 +1,8 @@
 <?php
 $user = current_user();
 $role = $user['role'] ?? 'student';
+$supportEmail = trim((string)(getenv('ATTENDEASE_SUPPORT_EMAIL') ?: ''));
+if (filter_var($supportEmail, FILTER_VALIDATE_EMAIL) === false) { $supportEmail = ''; }
 $nav = [
     ['dashboard.php', 'Overview', 'bi-grid-1x2'],
 ];
@@ -26,7 +28,7 @@ $nav[] = ['notifications.php', 'Notifications', 'bi-bell'];
     <?php endforeach; ?>
   </nav>
   <div class="sidebar-bottom">
-    <div class="help-card"><span class="help-icon"><i class="bi bi-stars"></i></span><strong>Need a hand?</strong><span>Our campus team is ready to help.</span><a href="mailto:support@attendease.test">Contact support <i class="bi bi-arrow-up-right"></i></a></div>
+    <div class="help-card"><span class="help-icon"><i class="bi bi-stars"></i></span><strong>Need a hand?</strong><span>Contact your campus administrator for account or class access help.</span><?php if ($supportEmail !== ''): ?><a href="mailto:<?= e($supportEmail) ?>">Contact support <i class="bi bi-arrow-up-right"></i></a><?php endif; ?></div>
     <div class="side-user">
       <span class="avatar avatar-small"><?= avatar_contents($user) ?></span>
       <div class="side-user-copy"><strong><?= e($user['full_name']) ?></strong><span><?= e(role_label($role)) ?> account</span></div>

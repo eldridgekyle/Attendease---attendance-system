@@ -43,22 +43,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!move_uploaded_file((string)$upload['tmp_name'], $destination)) {
                     throw new RuntimeException('The profile image could not be saved.');
                 }
-                $newAvatarPath = '/uploads/avatars/' . $fileName;
+                $newAvatarPath = 'uploads/avatars/' . $fileName;
             }
             $avatarUrl = $newAvatarPath ?? ($user['avatar_url'] ?? null);
             $update = $pdo->prepare('UPDATE users SET full_name=?,email=?,avatar_url=? WHERE id=? AND is_active=1');
             $update->execute([$name,$email,$avatarUrl,$user['id']]);
             $oldAvatar = (string)($user['avatar_url'] ?? '');
-            if ($newAvatarPath !== null && preg_match('~^/uploads/avatars/[a-f0-9]{32}\.(?:jpg|png|webp)$~D', $oldAvatar) === 1) {
-                $oldPath = __DIR__ . $oldAvatar;
+            if ($newAvatarPath !== null && preg_match('~^/?uploads/avatars/[a-f0-9]{32}\.(?:jpg|png|webp)$~D', $oldAvatar) === 1) {
+                $oldPath = __DIR__ . '/uploads/avatars/' . basename($oldAvatar);
                 if (is_file($oldPath)) { unlink($oldPath); }
             }
             flash('success', 'Your profile details were updated.');
         } catch (PDOException $error) {
-            if ($newAvatarPath !== null && is_file(__DIR__ . $newAvatarPath)) { unlink(__DIR__ . $newAvatarPath); }
+            if ($newAvatarPath !== null && is_file(__DIR__ . '/' . $newAvatarPath)) { unlink(__DIR__ . '/' . $newAvatarPath); }
             flash('error', (string)$error->getCode() === '23000' ? 'That email address is already used by another account.' : 'The profile could not be updated. Try again.');
         } catch (Throwable $error) {
-            if ($newAvatarPath !== null && is_file(__DIR__ . $newAvatarPath)) { unlink(__DIR__ . $newAvatarPath); }
+            if ($newAvatarPath !== null && is_file(__DIR__ . '/' . $newAvatarPath)) { unlink(__DIR__ . '/' . $newAvatarPath); }
             flash('error', $error instanceof RuntimeException ? $error->getMessage() : 'The profile could not be updated. Try again.');
         }
     } else {
@@ -88,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if ($student) {
-    $courseQuery = $pdo->prepare('SELECT c.class_code,c.subject_name,c.schedule_day,c.start_time,c.end_time,c.room,u.full_name AS teacher_name FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN users u ON u.id=c.teacher_id WHERE e.student_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
+    $courseQuery = $pdo->prepare('SELECT c.class_code,c.subject_name,su.subject_code,c.schedule_day,c.start_time,c.end_time,c.room,u.full_name AS teacher_name FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN subjects su ON su.id=c.subject_id JOIN users u ON u.id=c.teacher_id WHERE e.student_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
     $courseQuery->execute([$student['id']]);
     $courses = $courseQuery->fetchAll();
     $summaryQuery = $pdo->prepare("SELECT COUNT(*) total,SUM(status='Present') present,SUM(status='Late') late,SUM(status='Absent') absent FROM attendance_logs WHERE student_id=?");
@@ -98,12 +98,12 @@ if ($student) {
     $courses = [];
     $summary = ['total'=>0,'present'=>0,'late'=>0,'absent'=>0];
 } elseif ($user['role'] === 'teacher') {
-    $courseQuery = $pdo->prepare('SELECT class_code,subject_name,schedule_day,start_time,end_time,room FROM classes WHERE teacher_id=? ORDER BY FIELD(schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),start_time');
+    $courseQuery = $pdo->prepare('SELECT c.class_code,c.subject_name,su.subject_code,c.schedule_day,c.start_time,c.end_time,c.room FROM classes c JOIN subjects su ON su.id=c.subject_id WHERE c.teacher_id=? ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
     $courseQuery->execute([$user['id']]);
     $courses = $courseQuery->fetchAll();
     $summary = ['total'=>0,'present'=>0,'late'=>0,'absent'=>0];
 } else {
-    $courseQuery = $pdo->query('SELECT class_code,subject_name,schedule_day,start_time,end_time,room FROM classes ORDER BY FIELD(schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),start_time');
+    $courseQuery = $pdo->query('SELECT c.class_code,c.subject_name,su.subject_code,c.schedule_day,c.start_time,c.end_time,c.room FROM classes c JOIN subjects su ON su.id=c.subject_id ORDER BY FIELD(c.schedule_day,"Monday","Tuesday","Wednesday","Thursday","Friday"),c.start_time');
     $courses = $courseQuery->fetchAll();
     $summary = ['total'=>0,'present'=>0,'late'=>0,'absent'=>0];
 }

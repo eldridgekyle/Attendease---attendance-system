@@ -24,6 +24,16 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 require_once __DIR__ . '/db.php';
 
+set_exception_handler(static function (Throwable $error): void {
+    error_log('AttendEase unhandled exception: ' . $error);
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store, private');
+    }
+    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AttendEase unavailable</title><body style="font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:1.5rem;color:#17324d"><h1>AttendEase is temporarily unavailable</h1><p>The request could not be completed. Please try again later or contact your system administrator.</p><p><a href="index.php">Return to sign in</a></p></body></html>';
+});
+
 function e(mixed $value): string
 {
     return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -56,6 +66,15 @@ function safe_next_url(string $candidate): string
 {
     $allowed = ['dashboard.php', 'attendance_logs.php', 'students_manage.php', 'profile.php', 'notifications.php'];
     return in_array($candidate, $allowed, true) ? $candidate : 'dashboard.php';
+}
+
+function safe_destination_for_role(string $candidate, string $role): string
+{
+    $candidate = safe_next_url($candidate);
+    if ($role === 'student' && $candidate === 'students_manage.php') {
+        return 'dashboard.php';
+    }
+    return $candidate;
 }
 
 function require_login(): void
@@ -208,8 +227,8 @@ function initials(string $name): string
 function avatar_contents(array $user): string
 {
     $avatarUrl = (string)($user['avatar_url'] ?? '');
-    if (preg_match('~^/uploads/avatars/[a-f0-9]{32}\.(?:jpg|png|webp)$~D', $avatarUrl) === 1) {
-        return '<img src="' . e($avatarUrl) . '" alt="Profile photo for ' . e($user['full_name'] ?? 'user') . '">';
+    if (preg_match('~^/?uploads/avatars/[a-f0-9]{32}\.(?:jpg|png|webp)$~D', $avatarUrl) === 1) {
+        return '<img src="' . e(ltrim($avatarUrl, '/')) . '" alt="Profile photo for ' . e($user['full_name'] ?? 'user') . '">';
     }
     return e(initials((string)($user['full_name'] ?? '')));
 }

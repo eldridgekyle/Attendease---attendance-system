@@ -21,15 +21,25 @@ CREATE TABLE IF NOT EXISTS users (
   INDEX idx_users_role (role)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS subjects (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  subject_code VARCHAR(24) NOT NULL UNIQUE,
+  subject_name VARCHAR(140) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_subject_name (subject_name)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS classes (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   class_code VARCHAR(24) NOT NULL UNIQUE,
+  subject_id INT UNSIGNED NOT NULL,
   subject_name VARCHAR(140) NOT NULL,
   teacher_id INT UNSIGNED NOT NULL,
   schedule_day ENUM('Monday','Tuesday','Wednesday','Thursday','Friday') NOT NULL,
   start_time TIME NOT NULL,
   end_time TIME NOT NULL,
   room VARCHAR(40) NOT NULL,
+  CONSTRAINT fk_classes_subject FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE RESTRICT,
   CONSTRAINT fk_classes_teacher FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE RESTRICT,
   INDEX idx_classes_day_time (schedule_day,start_time)
 ) ENGINE=InnoDB;
@@ -173,46 +183,4 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notifications_user_read (user_id,is_read,created_at)
 ) ENGINE=InnoDB;
 
--- Development accounts use the password "password". Change them before deployment.
-INSERT IGNORE INTO users (id,full_name,email,password_hash,role,avatar_url,created_at) VALUES
-(1,'Maya Santos','admin@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','admin',NULL,NOW()-INTERVAL 180 DAY),
-(2,'Daniel Reyes','daniel.reyes@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','teacher',NULL,NOW()-INTERVAL 150 DAY),
-(3,'Sofia Lim','sofia.lim@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','teacher',NULL,NOW()-INTERVAL 145 DAY),
-(4,'Alyssa Cruz','alyssa.cruz@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 120 DAY),
-(5,'Marco Villanueva','marco.v@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 118 DAY),
-(6,'Bianca Flores','bianca.f@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 116 DAY),
-(7,'Joaquin Herrera','joaquin.h@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 114 DAY),
-(8,'Nina Bautista','nina.b@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 112 DAY),
-(9,'Gabriel Tan','gabriel.t@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 110 DAY),
-(10,'Camille Dizon','camille.d@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 108 DAY),
-(11,'Rafael Mendoza','rafael.m@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 106 DAY),
-(12,'Isabel Chua','isabel.c@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 104 DAY),
-(13,'Enzo Navarro','enzo.n@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 102 DAY),
-(14,'Lara Aquino','lara.a@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 100 DAY),
-(15,'Theo Garcia','theo.g@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 98 DAY),
-(16,'Mika Ramos','mika.r@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 96 DAY),
-(17,'Paolo de Leon','paolo.d@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 94 DAY),
-(18,'Zoe Castillo','zoe.c@attendease.test','$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.','student',NULL,NOW()-INTERVAL 92 DAY);
-
-INSERT IGNORE INTO classes (id,class_code,subject_name,teacher_id,schedule_day,start_time,end_time,room) VALUES
-(1,'CS101','Introduction to Programming',2,'Monday','08:00:00','09:30:00','Lab 204'),
-(2,'IT204','Database Management',2,'Tuesday','10:00:00','11:30:00','Room 301'),
-(3,'MTH120','Applied Statistics',3,'Wednesday','09:00:00','10:30:00','Room 215'),
-(4,'WEB210','Web Systems and Technologies',3,'Thursday','13:00:00','14:30:00','Innovation Lab'),
-(5,'NET150','Fundamentals of Networking',2,'Friday','08:30:00','10:00:00','Lab 108');
-
-INSERT IGNORE INTO students (id,user_id,student_number,program_year,section) VALUES
-(1,4,'2024-00101','BSIT · Year 2','IT-2A'),(2,5,'2024-00102','BSIT · Year 2','IT-2A'),
-(3,6,'2024-00103','BSIT · Year 2','IT-2A'),(4,7,'2024-00104','BSIT · Year 2','IT-2A'),
-(5,8,'2024-00105','BSIT · Year 2','IT-2A'),(6,9,'2024-00106','BSIT · Year 2','IT-2A'),
-(7,10,'2024-00107','BSIT · Year 2','IT-2A'),(8,11,'2024-00108','BSIT · Year 2','IT-2A'),
-(9,12,'2024-00109','BSIT · Year 2','IT-2A'),(10,13,'2024-00110','BSIT · Year 2','IT-2A'),
-(11,14,'2024-00111','BSIT · Year 2','IT-2A'),(12,15,'2024-00112','BSIT · Year 2','IT-2A'),
-(13,16,'2024-00113','BSIT · Year 2','IT-2A'),(14,17,'2024-00114','BSIT · Year 2','IT-2A'),
-(15,18,'2024-00115','BSIT · Year 2','IT-2A');
-
-INSERT IGNORE INTO enrollments (student_id,class_id)
-SELECT s.id,c.id FROM students s CROSS JOIN classes c;
-
-
-INSERT IGNORE INTO schema_migrations (version) VALUES ('001_totp_attendance'),('002_workflows');
+INSERT IGNORE INTO schema_migrations (version) VALUES ('001_totp_attendance'),('002_workflows'),('003_subject_catalog');
