@@ -79,10 +79,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $department = trim((string)($_POST['department'] ?? ''));
             $password = (string)($_POST['password'] ?? '');
             $confirm = (string)($_POST['password_confirm'] ?? '');
-            if (text_length($name) < 2 || text_length($name) > 120 || !filter_var($email,FILTER_VALIDATE_EMAIL)
-                || $employeeNumber === '' || text_length($employeeNumber) > 32 || $department === '' || text_length($department) > 120
-                || text_length($password) < 10 || $password !== $confirm) {
-                throw new RuntimeException($password !== $confirm ? 'The instructor passwords do not match.' : 'Complete the instructor details and use a password with at least 10 characters.');
+            if (text_length($name) < 2 || text_length($name) > 120) {
+                throw new RuntimeException('Enter the instructor full name using 2 to 120 characters.');
+            }
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || text_length($email) > 190) {
+                throw new RuntimeException('Enter a valid instructor email address.');
+            }
+            if ($employeeNumber === '' || text_length($employeeNumber) > 32) {
+                throw new RuntimeException('Enter an Instructor or employee ID using no more than 32 characters.');
+            }
+            if ($department === '' || text_length($department) > 120) {
+                throw new RuntimeException('Enter the instructor department using no more than 120 characters.');
+            }
+            if (text_length($password) < 10) {
+                throw new RuntimeException('Choose an instructor password with at least 10 characters.');
+            }
+            if ($password !== $confirm) {
+                throw new RuntimeException('The instructor passwords do not match.');
             }
             $pdo->beginTransaction();
             $pdo->prepare("INSERT INTO users (full_name,email,password_hash,role,is_active) VALUES (?,?,?,'teacher',1)")->execute([$name,$email,password_hash($password,PASSWORD_DEFAULT)]);
@@ -198,7 +211,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) { $pdo->rollBack(); }
-        $message = $exception instanceof RuntimeException ? $exception->getMessage() : 'Could not save the changes. Check for duplicate email, student number, or class code.';
+        if ($exception instanceof PDOException) {
+            $driverMessage = strtolower((string)($exception->errorInfo[2] ?? ''));
+            $driverCode = $exception->errorInfo[1] ?? 'unknown';
+            error_log('AttendEase management database error (SQLSTATE ' . $exception->getCode() . ', driver ' . $driverCode . ').');
+            if ($action === 'create_instructor' && (string)$exception->getCode() === '23000' && str_contains($driverMessage, 'email')) {
+                $message = 'An account already uses this email address.';
+            } elseif ($action === 'create_instructor' && (string)$exception->getCode() === '23000' && str_contains($driverMessage, 'employee_number')) {
+                $message = 'That Instructor or employee ID is already registered.';
+            } elseif ($action === 'create_instructor' && (string)$exception->getCode() === '23000') {
+                $message = 'The instructor account conflicts with an existing email address or employee ID.';
+            } else {
+                $message = 'Could not save the changes. Check for duplicate email, student number, Instructor ID, or class code.';
+            }
+        } else {
+            $message = $exception instanceof RuntimeException ? $exception->getMessage() : 'Could not save the changes. Contact an administrator.';
+        }
         flash('error', $message);
     }
     header('Location: students_manage.php');

@@ -238,6 +238,50 @@ function role_label(string $role): string
     return $role === 'teacher' ? 'Instructor' : ucfirst($role);
 }
 
+function authenticate_account(PDO $pdo, string $identifier, string $selectedRole, string $password): ?array
+{
+    $dummyHash = '$2y$12$HcWuEYNek6nPwaS7XQcFWunI6Y03No93kgKX5ce2RBcuCfvkndne.';
+    if (!in_array($selectedRole, ['admin', 'teacher', 'student'], true)) {
+        password_verify($password, $dummyHash);
+        return null;
+    }
+
+    $identifier = trim($identifier);
+    $select = 'SELECT u.id,u.full_name,u.email,u.password_hash,u.role,u.avatar_url,u.created_at,u.auth_version FROM users u';
+    if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
+        $query = $pdo->prepare($select . ' WHERE u.email=? AND u.is_active=1 LIMIT 1');
+        $query->execute([strtolower($identifier)]);
+    } elseif ($selectedRole === 'student') {
+        $query = $pdo->prepare($select . " JOIN students s ON s.user_id=u.id WHERE u.role='student' AND u.is_active=1 AND s.student_number=? LIMIT 1");
+        $query->execute([strtoupper($identifier)]);
+    } elseif ($selectedRole === 'teacher') {
+        $query = $pdo->prepare($select . " JOIN instructors i ON i.user_id=u.id WHERE u.role='teacher' AND u.is_active=1 AND i.employee_number=? LIMIT 1");
+        $query->execute([strtoupper($identifier)]);
+    } else {
+        password_verify($password, $dummyHash);
+        return null;
+    }
+
+    $account = $query->fetch();
+    $hash = $account ? (string)$account['password_hash'] : $dummyHash;
+    $passwordIsValid = password_verify($password, $hash);
+    if (!$account || !$passwordIsValid || !hash_equals((string)$account['role'], $selectedRole)) {
+        return null;
+    }
+    return $account;
+}
+function create_student_account(PDO $pdo, string $name, string $email, string $password, string $studentNumber, string $programYear, string $section): int
+{
+    $insertUser = $pdo->prepare("INSERT INTO users (full_name,email,password_hash,role) VALUES (?,?,?,'student')");
+    $insertUser->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT)]);
+    $userId = (int)$pdo->lastInsertId();
+    $insertStudent = $pdo->prepare('INSERT INTO students (user_id,student_number,program_year,section) VALUES (?,?,?,?)');
+    $insertStudent->execute([$userId, $studentNumber, $programYear, $section]);
+    $notice = $pdo->prepare("INSERT INTO notifications (user_id,title,message,type) VALUES (?,?,?,'info')");
+    $notice->execute([$userId, 'Welcome to AttendEase', 'Your student account is ready. An administrator or instructor will add your classes.']);
+    return $userId;
+}
+
 function app_key(): string
 {
     $key = getenv('ATTENDEASE_APP_KEY');

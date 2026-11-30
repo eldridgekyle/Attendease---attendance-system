@@ -20,7 +20,7 @@ set -a
 set +a
 ```
 
-Generate `ATTENDEASE_APP_KEY` once with `openssl rand -hex 32`. Keep it stable and out of the repository. It encrypts active TOTP session secrets. Changing it ends the ability to display or verify codes for sessions already in progress; it does not affect user accounts or attendance records.
+Generate `ATTENDEASE_APP_KEY` once with `openssl rand -hex 32`. Keep it stable and out of the repository. It encrypts active TOTP session secrets. Changing it ends the ability to display or verify codes for sessions already in progress; it does not affect user accounts or attendance records. The web process must receive `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, and `ATTENDEASE_APP_KEY`. `ATTENDEASE_DB_HOST` defaults to `127.0.0.1`; `ATTENDEASE_DB_NAME` defaults to `attendease_db`. Use `ATTENDEASE_DB_SOCKET` instead of the host when connecting through a local Unix socket. `ATTENDEASE_TIMEZONE` and `ATTENDEASE_BASE_URL` should be set for the installation; SMTP variables are needed for password-reset email. See `.env.example` for all supported names and placeholders.
 
 For a local MySQL socket connection, set `ATTENDEASE_DB_SOCKET` and omit `ATTENDEASE_DB_HOST`. `ATTENDEASE_TIMEZONE` must be a PHP timezone identifier. Set `ATTENDEASE_BASE_URL` to the canonical application URL. In production, password-reset links require an HTTPS base URL.
 
@@ -40,7 +40,7 @@ Provision the first Administrator from the repository root after loading the dat
 php bin/provision_admin.php --name="Campus Administrator" --email=admin@example.edu
 ```
 
-The CLI command generates and prints a random one-time initial password. Store it securely, sign in, and change it in **Profile & security**. The command is available only from the CLI and refuses to create an Administrator if an active Administrator already exists. Public registration creates Student accounts only. An Administrator creates Instructor accounts from **Students & classes**.
+The CLI command generates and prints a random one-time initial password. Store it securely, sign in, and change it in **Profile & security**. The command is available only from the CLI and refuses to create an Administrator if an active Administrator already exists. Public registration creates Student accounts only. An Administrator creates Instructor accounts from **Students & classes**. Login accepts an email address for any role, a Student number for Students, or an employee ID for Instructors. The selected role is checked against the database account before a session is created. Student registration does not require class enrollment and returns to the sign-in page after saving; it never creates an Administrator or Instructor account.
 
 ## Existing database migration
 
@@ -68,7 +68,7 @@ Open `http://127.0.0.1:8000/`. The root is the correct document root; PHP routes
 
 1. Put the project in `C:\xampp\htdocs\AttendEase` and start MySQL from the XAMPP Control Panel.
 2. Import `schema.sql` using phpMyAdmin or the MySQL administrator account. For a populated database, take a backup and apply the three migrations instead.
-3. Set the database, application key, timezone, base URL, and SMTP variables in an Apache configuration file outside the public project directory using `SetEnv`. Configure a dedicated MySQL account. Generate the key once with `C:\xampp\php\php.exe -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`; keep it stable.
+3. Enable the PHP `pdo_mysql`, `openssl`, `fileinfo`, and `session` extensions in XAMPP. Set `ATTENDEASE_DB_HOST`, `ATTENDEASE_DB_NAME`, `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, `ATTENDEASE_APP_KEY`, `ATTENDEASE_TIMEZONE`, and `ATTENDEASE_BASE_URL` in an Apache configuration file outside the public project directory using `SetEnv`. Use a dedicated MySQL account. Generate the key once with `C:\xampp\php\php.exe -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`; keep it stable and private.
 4. Restart Apache, provision an Administrator using `C:\xampp\php\php.exe C:\xampp\htdocs\AttendEase\bin\provision_admin.php --name="Campus Administrator" --email=admin@example.edu`, then open `http://localhost/AttendEase/` and sign in with the generated one-time password.
 5. For unattended session expiry, add a Windows Task Scheduler task to run `C:\xampp\php\php.exe` every minute with argument `C:\xampp\htdocs\AttendEase\expire_attendance_sessions.php`. Give it the same database and application-key environment as Apache.
 
@@ -106,9 +106,10 @@ No biometric attendance, camera scanning, face profile, external authenticator, 
 php tests/totp_vectors.php
 php tests/legacy_feature_removal.php
 php tests/database_workflows.php
+php tests/authentication_workflows.php
 ```
 
-The database workflow test uses temporary records in a transaction and rolls them back. It requires the current schema, `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, a running MySQL or MariaDB service, and `ATTENDEASE_APP_KEY`.
+The database workflow and authentication tests use temporary records in transactions and roll them back. They require the current schema, `ATTENDEASE_DB_USER`, `ATTENDEASE_DB_PASS`, a running MySQL or MariaDB service, and `ATTENDEASE_APP_KEY`. Run them against a dedicated test database, never a production database. A fresh test database can be initialized from `schema.sql` and selected with separate `ATTENDEASE_DB_NAME` and database credentials.
 
 ## Security notes
 
